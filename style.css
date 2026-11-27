@@ -854,6 +854,13 @@ footer {
   color: #cfd8de; transition: transform .1s;
 }
 .star-button.on { color: var(--gold); }
+.star-button.half { background: linear-gradient(90deg, var(--gold) 50%, #cfd8de 50%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
+.star-rating { align-items: center; }
+.star-step { border: 1px solid var(--line); background: #fff; color: var(--navy); width: 34px; height: 34px; border-radius: 50%; font-size: 1.2rem; font-weight: 800; line-height: 1; cursor: pointer; }
+.star-step:hover { background: #f3f6f8; }
+.single-rating { grid-column: 1 / -1; }
+.carry-note { margin: 0 0 8px; color: var(--navy); font-weight: 700; }
+.review-save-status { align-self: center; color: #1f7a3d; font-weight: 700; margin-right: auto; }
 .star-button:hover { transform: scale(1.12); }
 .star-button:focus-visible { outline: 3px solid rgba(243,111,50,.35); border-radius: 6px; }
 

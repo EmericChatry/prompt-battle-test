@@ -23,26 +23,36 @@ const CHANGE_OPTIONS = {
   constraint: 'Contrainte ajoutée',
   other: 'Autre amélioration'
 };
-// Le moteur note toujours 4 critères de 1 à 5 par manche (colonnes de trainer_evaluations).
-const CRITERIA_COUNT = 4;
 // Au-delà de cette longueur, un « prompt » ressemble plus à une réponse d'IA collée par erreur.
 const LONG_PROMPT_WARNING = 2500;
 
 // ---------- Étoiles ----------
 
-// Moyenne en étoiles (de 1 à 5) à partir du total de critères : 4 critères de 1 à 5 par manche notée.
+// V2.14 : une seule note par équipe et par manche, de 1 à 5 étoiles, par demi-étoile (colonne stars).
+// Les anciennes notes à 4 critères restent lisibles : leur note vaut total / 4.
+function evalStars(evaluation) {
+  if (!evaluation) return 0;
+  if (evaluation.stars !== null && evaluation.stars !== undefined) return Number(evaluation.stars);
+  if (evaluation.total !== null && evaluation.total !== undefined) return Number(evaluation.total) / 4;
+  return 0;
+}
+
+// Moyenne en étoiles à partir de la somme des notes des manches notées.
 function averageStars(total, rounds) {
   if (!rounds) return 0;
-  return Number(total) / (rounds * CRITERIA_COUNT);
+  return Number(total) / rounds;
 }
 
 function formatStarValue(value) {
   return value.toFixed(1).replace('.', ',');
 }
 
+// Étoiles pleines, puis ½ pour une demi-étoile, puis étoiles vides.
 function starString(value) {
-  const full = Math.max(0, Math.min(5, Math.round(value)));
-  return '★'.repeat(full) + '☆'.repeat(5 - full);
+  const rounded = Math.max(0, Math.min(5, Math.round(Number(value) * 2) / 2));
+  const full = Math.floor(rounded);
+  const half = rounded - full >= 0.5 ? 1 : 0;
+  return '★'.repeat(full) + (half ? '½' : '') + '☆'.repeat(5 - full - half);
 }
 
 function starsLabel(total, rounds) {
@@ -435,11 +445,11 @@ async function fetchEvaluations(sessionId) {
   return data || [];
 }
 
-// Classement côté participant : seuls les totaux (équipe, manche, total) sont lus pour toutes les équipes,
-// par la fonction get_ranking_totals (supabase-v2.13b.sql). Le détail par critère n'est lu que pour sa propre équipe.
-// Si la fonction n'existe pas encore, on retombe sur la lecture directe (comportement V2.12).
+// Classement côté participant : seules les notes (équipe, manche, étoiles) sont lues pour toutes les équipes,
+// par la fonction get_ranking_stars (supabase-v2.14.sql).
+// Si la fonction n'existe pas encore, on retombe sur la lecture directe.
 async function fetchRankingTotals(sessionId) {
-  const { data, error } = await db.rpc('get_ranking_totals', { p_session_id: sessionId });
+  const { data, error } = await db.rpc('get_ranking_stars', { p_session_id: sessionId });
   if (error) {
     console.debug('Totaux du classement indisponibles, lecture directe', error);
     return fetchEvaluations(sessionId);
@@ -889,7 +899,7 @@ function buildTrainerTeams() {
       const delay = Number(submission.delay_seconds || 0);
       statusText = delay > 0 ? `Soumis · +${formatTime(delay)}` : 'Soumis ✓';
       statusClass = delay > 0 ? 'state-late' : 'state-done';
-      if (evaluation) statusText += ` · ${formatStarValue(averageStars(evaluation.total, 1))} ★`;
+      if (evaluation) statusText += ` · ${formatStarValue(evalStars(evaluation))} ★`;
     }
     const actions = submission?.submitted_at
       ? `<div class="team-actions"><span class="${statusClass}">${statusText}</span><button class="tiny review-button" type="button" data-review-submission="${submission.id}">Voir / noter</button></div>`
@@ -921,18 +931,31 @@ function syncReviewTabs() {
   });
 }
 
-function renderReviewList() {
-  const list = document.getElementById('reviewSubmissionList');
-  if (!list) return;
-  syncReviewTabs();
-  const round = Number(state.reviewRound || 1);
-  const submissions = state.submissions
+// Productions soumises d'une manche, dans l'ordre des équipes.
+function reviewSubmissionsOfRound(round) {
+  return state.submissions
     .filter(s => s.round_number === round && s.submitted_at)
     .sort((a, b) => {
       const ta = state.teams.find(t => t.id === a.team_id)?.team_slot || 99;
       const tb = state.teams.find(t => t.id === b.team_id)?.team_slot || 99;
       return ta - tb;
     });
+}
+
+// Prochaine équipe de la manche qui n'a pas encore de note (en repartant du début si besoin).
+function nextReviewTarget(current) {
+  const list = reviewSubmissionsOfRound(current.round_number);
+  const index = list.findIndex(s => s.id === current.id);
+  const ordered = [...list.slice(index + 1), ...list.slice(0, Math.max(index, 0))];
+  return ordered.find(s => !state.evaluations.some(e => e.submission_id === s.id)) || null;
+}
+
+function renderReviewList() {
+  const list = document.getElementById('reviewSubmissionList');
+  if (!list) return;
+  syncReviewTabs();
+  const round = Number(state.reviewRound || 1);
+  const submissions = reviewSubmissionsOfRound(round);
   if (!submissions.length) {
     list.innerHTML = '<p class="muted">Aucune production soumise pour cette manche.</p>';
     if (!state.selectedSubmissionId || !state.submissions.some(s => s.id === state.selectedSubmissionId && s.round_number === round)) {
@@ -947,31 +970,33 @@ function renderReviewList() {
     const delay = Number(sub.delay_seconds || 0);
     return `<button class="review-list-item ${state.selectedSubmissionId === sub.id ? 'active' : ''}" type="button" data-review-id="${sub.id}">
       <span><span class="review-team-name"><i class="team-dot" style="background:${teamColors[(team?.team_slot || 1) - 1]}"></i>${team?.team_name || 'Équipe'}</span><small>${delay > 0 ? `Hors délai +${formatTime(delay)}` : 'Dans le temps'}</small></span>
-      <span class="review-score-chip">${evaluation ? `${formatStarValue(averageStars(evaluation.total, 1))} ★` : 'À noter'}</span>
+      <span class="review-score-chip">${evaluation ? `${formatStarValue(evalStars(evaluation))} ★` : 'À noter'}</span>
     </button>`;
   }).join('');
   list.querySelectorAll('[data-review-id]').forEach(btn => btn.addEventListener('click', () => {
+    if (state.reviewDirty && state.reviewDetailId && state.reviewDetailId !== btn.dataset.reviewId
+        && !window.confirm("Des modifications ne sont pas enregistrées. Changer d'équipe quand même ?")) return;
     state.selectedSubmissionId = btn.dataset.reviewId;
+    state.reviewDirty = false;
     renderReviewList();
     renderReviewDetail(btn.dataset.reviewId);
   }));
-  if (state.selectedSubmissionId && submissions.some(s => s.id === state.selectedSubmissionId)) renderReviewDetail(state.selectedSubmissionId);
+  // Un rafraîchissement automatique ne doit pas effacer ce que le formateur est en train de saisir.
+  const editing = state.reviewDirty && state.reviewDetailId === state.selectedSubmissionId;
+  if (state.selectedSubmissionId && submissions.some(s => s.id === state.selectedSubmissionId) && !editing) renderReviewDetail(state.selectedSubmissionId);
 }
 
-function evaluationTotalFromInputs() {
-  return [...document.querySelectorAll('.trainer-eval-select')].reduce((sum, el) => sum + Number(el.value), 0);
+function starClass(n, value) {
+  return value >= n ? 'on' : (value >= n - 0.5 ? 'half' : '');
 }
 
-function updateTrainerEvalTotal() {
-  const el = document.getElementById('trainerEvalTotal');
-  if (el) el.textContent = formatStarValue(averageStars(evaluationTotalFromInputs(), 1));
-}
-
-function starRatingHtml(index, value) {
+function starRatingHtml(value) {
   const current = Number(value);
-  return `<div class="star-rating" role="radiogroup" aria-label="Étoiles du critère ${index + 1}">
-    <input type="hidden" class="trainer-eval-select" data-criterion="${index}" value="${current}" />
-    ${[1, 2, 3, 4, 5].map(n => `<button type="button" class="star-button ${n <= current ? 'on' : ''}" data-star="${n}" role="radio" aria-checked="${n === current}" aria-label="${n} étoile${n > 1 ? 's' : ''}">★</button>`).join('')}
+  return `<div class="star-rating" role="group" aria-label="Note de 1 à 5 étoiles, par demi-étoile">
+    <input type="hidden" class="trainer-eval-select" value="${current}" />
+    <button type="button" class="star-step" data-step="-0.5" aria-label="Retirer une demi-étoile">−</button>
+    ${[1, 2, 3, 4, 5].map(n => `<button type="button" class="star-button ${starClass(n, current)}" data-star="${n}" aria-label="${n} étoiles">★</button>`).join('')}
+    <button type="button" class="star-step" data-step="0.5" aria-label="Ajouter une demi-étoile">+</button>
   </div>`;
 }
 
@@ -989,50 +1014,73 @@ function feedbackFieldsHtml(className, items, count, placeholder) {
 function renderReviewDetail(submissionId) {
   const detail = document.getElementById('reviewDetail');
   if (!detail) return;
+  state.reviewDetailId = submissionId || null;
+  state.reviewDirty = false;
   const sub = state.submissions.find(s => s.id === submissionId);
   if (!sub) {
-    detail.innerHTML = '<div class="empty-review"><strong>Sélectionnez une équipe</strong><span>Vous pourrez lire son premier prompt et son prompt final, attribuer des étoiles et rédiger son retour.</span></div>';
+    detail.innerHTML = '<div class="empty-review"><strong>Sélectionnez une équipe</strong><span>Vous pourrez lire son premier prompt et son prompt final, attribuer une note et rédiger son retour.</span></div>';
     return;
   }
   const team = state.teams.find(t => t.id === sub.team_id);
   const evaluation = state.evaluations.find(e => e.submission_id === sub.id);
   const feedback = state.feedback.find(f => f.team_id === sub.team_id && f.round_number === sub.round_number);
-  const values = evaluation ? [evaluation.pertinence, evaluation.precision, evaluation.context_score, evaluation.utility] : [3, 3, 3, 3];
-  const criteria = (scenarioOf(state.trainerPack, sub.round_number)?.grading.criteria || []).map(c => [c.label, c.question]);
+  // Aucun retour pour cette manche : on reprend celui de la manche précédente, à ajuster (non enregistré tant que le formateur ne valide pas).
+  let carried = null;
+  if (!feedback) {
+    for (let r = sub.round_number - 1; r >= 1 && !carried; r--) {
+      const previous = state.feedback.find(f => f.team_id === sub.team_id && f.round_number === r);
+      if (previous && ((previous.strengths || []).length || (previous.axes || []).length)) carried = previous;
+    }
+  }
+  const source = feedback || carried;
+  const value = evaluation ? evalStars(evaluation) : 3;
   const delay = Number(sub.delay_seconds || 0);
-  const average = formatStarValue(averageStars(values.reduce((a, b) => a + Number(b), 0), 1));
   detail.innerHTML = `<div class="review-production">
     <div class="review-meta"><div><p class="panel-label">MANCHE ${sub.round_number} · ${escapeHtml(scenarioTitleOf(state.trainerPack, sub.round_number).toUpperCase())}</p><h3>${escapeHtml(team?.team_name || 'Équipe')}</h3></div><span class="review-self">${delay > 0 ? `+${formatTime(delay)}` : 'dans le temps'}</span></div>
     <div class="production-block"><p class="panel-label">PREMIER PROMPT</p><p>${escapeHtml(sub.first_prompt_text || '—')}</p></div>
     <div class="production-block"><p class="panel-label">PROMPT FINAL COMPLET</p><p>${escapeHtml(sub.prompt_text || '—')}</p></div>
     <div class="production-block"><p class="panel-label">AMÉLIORATIONS COCHÉES PAR L'ÉQUIPE</p><div class="change-chips">${changesChipsHtml(sub.changes_made)}</div></div>
-    <div class="evaluation-grid">
-      ${criteria.map((c, i) => `<div class="eval-card"><label>${escapeHtml(c[0])}</label><small>${escapeHtml(c[1])}</small>${starRatingHtml(i, values[i])}</div>`).join('')}
-    </div>
+    <div class="eval-card single-rating"><label>Note de la manche</label><small>De 1 à 5 étoiles. Cliquez sur la moitié gauche d'une étoile pour une demi-étoile, ou utilisez − et +.</small>${starRatingHtml(value)}</div>
     <div class="feedback-edit">
       <p class="panel-label">RETOUR POUR L'ÉQUIPE · VISIBLE À LA PUBLICATION</p>
+      ${carried ? `<p class="note carry-note">Retours repris de la manche ${carried.round_number} : modifiez-les, ils ne seront enregistrés que si vous validez.</p>` : ''}
       <div class="feedback-columns">
-        <div><label>Points forts</label>${feedbackFieldsHtml('feedback-strength', feedback?.strengths, 2, 'Point fort')}</div>
-        <div><label>Axes d'amélioration</label>${feedbackFieldsHtml('feedback-axis', feedback?.axes, 2, 'Axe')}</div>
+        <div><label>Points forts</label>${feedbackFieldsHtml('feedback-strength', source?.strengths, 2, 'Point fort')}</div>
+        <div><label>Axes d'amélioration</label>${feedbackFieldsHtml('feedback-axis', source?.axes, 2, 'Axe')}</div>
       </div>
     </div>
-    <div class="evaluation-footer"><div class="trainer-score-total"><span>Moyenne</span><strong id="trainerEvalTotal">${average}</strong><small>★ sur 5</small></div><div class="eval-actions"><button class="secondary" type="button" id="projectSubmissionButton">Afficher en grand</button><button class="primary" type="button" id="saveTrainerEvaluation">${evaluation ? 'Mettre à jour la note' : 'Enregistrer la note'}</button></div></div>
+    <div class="evaluation-footer"><div class="trainer-score-total"><span>Note</span><strong id="trainerEvalTotal">${formatStarValue(value)}</strong><small>★ sur 5</small></div><div class="eval-actions"><span class="review-save-status" id="reviewSaveStatus"></span><button class="secondary" type="button" id="projectSubmissionButton">Afficher en grand</button><button class="secondary" type="button" id="saveTrainerEvaluation">${evaluation ? 'Mettre à jour' : 'Enregistrer'}</button><button class="primary" type="button" id="saveAndNextTrainerEvaluation">Enregistrer et équipe suivante</button></div></div>
   </div>`;
-  detail.querySelectorAll('.star-rating').forEach(group => {
-    const input = group.querySelector('.trainer-eval-select');
-    group.querySelectorAll('.star-button').forEach(star => star.addEventListener('click', () => {
-      const value = Number(star.dataset.star);
-      input.value = String(value);
-      group.querySelectorAll('.star-button').forEach(other => {
-        const n = Number(other.dataset.star);
-        other.classList.toggle('on', n <= value);
-        other.setAttribute('aria-checked', String(n === value));
-      });
-      updateTrainerEvalTotal();
-    }));
-  });
-  document.getElementById('saveTrainerEvaluation').addEventListener('click', () => saveTrainerEvaluation(sub.id));
+  const group = detail.querySelector('.star-rating');
+  const input = group.querySelector('.trainer-eval-select');
+  const setValue = next => {
+    const clamped = Math.max(1, Math.min(5, Math.round(next * 2) / 2));
+    input.value = String(clamped);
+    group.querySelectorAll('.star-button').forEach(star => {
+      const n = Number(star.dataset.star);
+      star.classList.toggle('on', clamped >= n);
+      star.classList.toggle('half', clamped < n && clamped >= n - 0.5);
+    });
+    document.getElementById('trainerEvalTotal').textContent = formatStarValue(clamped);
+    state.reviewDirty = true;
+  };
+  group.querySelectorAll('.star-button').forEach(star => star.addEventListener('click', event => {
+    const n = Number(star.dataset.star);
+    const rect = star.getBoundingClientRect();
+    const leftHalf = event.detail > 0 && event.clientX - rect.left < rect.width / 2;
+    setValue(leftHalf ? n - 0.5 : n);
+  }));
+  group.querySelectorAll('.star-step').forEach(button => button.addEventListener('click', () => setValue(Number(input.value) + Number(button.dataset.step))));
+  detail.querySelectorAll('textarea').forEach(area => area.addEventListener('input', () => { state.reviewDirty = true; }));
+  // Un retour repris de la manche précédente n'est pas enregistré : on le signale comme à valider.
+  if (carried) state.reviewDirty = true;
+  document.getElementById('saveTrainerEvaluation').addEventListener('click', () => saveTrainerEvaluation(sub.id, false));
+  document.getElementById('saveAndNextTrainerEvaluation').addEventListener('click', () => saveTrainerEvaluation(sub.id, true));
   document.getElementById('projectSubmissionButton').addEventListener('click', () => showProjection(sub.id));
+  if (state.reviewSavedMessage) {
+    document.getElementById('reviewSaveStatus').textContent = state.reviewSavedMessage;
+    state.reviewSavedMessage = '';
+  }
 }
 
 function escapeHtml(value) {
@@ -1066,26 +1114,29 @@ async function saveTeamFeedback(sub, strengths, axes) {
   }
 }
 
-async function saveTrainerEvaluation(submissionId) {
+async function saveTrainerEvaluation(submissionId, goNext = false) {
   const sub = state.submissions.find(s => s.id === submissionId);
   if (!sub || !state.trainerSession) return;
-  const values = [...document.querySelectorAll('.trainer-eval-select')].map(el => Number(el.value));
-  if (values.length !== 4) return;
+  const input = document.querySelector('.trainer-eval-select');
+  const stars = input ? Number(input.value) : NaN;
+  if (!(stars >= 1 && stars <= 5) || Math.round(stars * 2) / 2 !== stars) return;
   const payload = {
     session_id: state.trainerSession.id,
     submission_id: sub.id,
     team_id: sub.team_id,
     round_number: sub.round_number,
-    pertinence: values[0],
-    precision: values[1],
-    context_score: values[2],
-    utility: values[3],
+    stars,
+    pertinence: null,
+    precision: null,
+    context_score: null,
+    utility: null,
     evaluated_by: state.userId,
     evaluated_at: new Date().toISOString()
   };
-  const button = document.getElementById('saveTrainerEvaluation');
-  button.disabled = true;
-  button.textContent = 'Enregistrement…';
+  const buttons = [document.getElementById('saveTrainerEvaluation'), document.getElementById('saveAndNextTrainerEvaluation')];
+  const labels = buttons.map(b => b.textContent);
+  buttons.forEach(b => { b.disabled = true; });
+  (goNext ? buttons[1] : buttons[0]).textContent = 'Enregistrement…';
   try {
     const existing = state.evaluations.find(e => e.submission_id === sub.id);
     const result = existing
@@ -1093,20 +1144,22 @@ async function saveTrainerEvaluation(submissionId) {
       : await db.from('trainer_evaluations').insert(payload).select().single();
     if (result.error) throw result.error;
     await saveTeamFeedback(sub, readFeedbackFields('.feedback-strength'), readFeedbackFields('.feedback-axis'));
+    state.reviewDirty = false;
     await refreshTrainerData();
-    state.selectedSubmissionId = sub.id;
+    const target = goNext ? nextReviewTarget(sub) : null;
+    state.selectedSubmissionId = target ? target.id : sub.id;
+    state.reviewSavedMessage = goNext && !target ? '✓ Enregistré. Toutes les équipes de cette manche sont notées.' : '✓ Note enregistrée';
     renderReviewList();
-    renderReviewDetail(sub.id);
+    if (state.reviewDetailId !== state.selectedSubmissionId) renderReviewDetail(state.selectedSubmissionId);
   } catch (error) {
     console.error(error);
     if (error.feedbackOnly) {
       alert(error.message);
       await refreshTrainerData();
     } else {
-      alert(`Impossible d\'enregistrer la note : ${error.message}`);
+      alert(`Impossible d'enregistrer la note : ${error.message}`);
     }
-    button.disabled = false;
-    button.textContent = 'Enregistrer la note';
+    buttons.forEach((b, i) => { b.disabled = false; b.textContent = labels[i]; });
   }
 }
 
@@ -1115,7 +1168,7 @@ async function saveTrainerEvaluation(submissionId) {
 function rankTeams(teams, evaluations) {
   const items = teams.map(team => {
     const evals = evaluations.filter(e => e.team_id === team.id);
-    return { team, rounds: evals.length, total: evals.reduce((sum, e) => sum + Number(e.total || 0), 0) };
+    return { team, rounds: evals.length, total: evals.reduce((sum, e) => sum + evalStars(e), 0) };
   }).filter(item => item.rounds > 0)
     .sort((a, b) => (b.total * a.rounds) - (a.total * b.rounds) || b.rounds - a.rounds || a.team.team_slot - b.team.team_slot);
   items.forEach((item, index) => {
@@ -1138,16 +1191,11 @@ function renderLeaderboard() {
     board.innerHTML = '<p class="muted">Le classement apparaîtra dès qu\'un premier prompt sera noté.</p>';
     return;
   }
-  // Côté formateur : le total, puis le détail par critère (moyenne des manches notées de l'équipe).
-  const criteria = scenarioOf(state.trainerPack, 1)?.grading?.criteria || [];
-  const keys = ['pertinence', 'precision', 'context_score', 'utility'];
+  // Côté formateur : la note moyenne, avec la note de chaque manche notée.
   board.innerHTML = ranking.map(item => {
-    const evals = state.evaluations.filter(e => e.team_id === item.team.id);
-    const detail = criteria.map((c, i) => {
-      const average = evals.reduce((sum, e) => sum + Number(e[keys[i]] || 0), 0) / (evals.length || 1);
-      return `<li><span>${escapeHtml(c.label)}</span><span class="stars">${starString(average)} ${formatStarValue(average)}</span></li>`;
-    }).join('');
-    return `<div class="leader-row has-detail"><strong>${item.rank}</strong><span>${escapeHtml(item.team.team_name)}<span class="leader-detail">${item.rounds}/${ROUND_COUNT} manche${item.rounds > 1 ? 's' : ''} notée${item.rounds > 1 ? 's' : ''}</span></span><span class="leader-stars">${starsLabel(item.total, item.rounds)}</span><ul class="leader-criteria">${detail}</ul></div>`;
+    const evals = state.evaluations.filter(e => e.team_id === item.team.id).sort((a, b) => a.round_number - b.round_number);
+    const perRound = evals.map(e => `Manche ${e.round_number} : ${formatStarValue(evalStars(e))}`).join(' · ');
+    return `<div class="leader-row"><strong>${item.rank}</strong><span>${escapeHtml(item.team.team_name)}<span class="leader-detail">${perRound}</span></span><span class="leader-stars">${starsLabel(item.total, item.rounds)}</span></div>`;
   }).join('');
 }
 
@@ -1225,11 +1273,8 @@ function showProjection(submissionId) {
   document.getElementById('projectionPrompt').textContent = sub.prompt_text || '—';
   const changes = (Array.isArray(sub.changes_made) ? sub.changes_made : []).map(key => CHANGE_OPTIONS[key] || key).join(' · ');
   const changesLabel = changes ? `Améliorations cochées : ${escapeHtml(changes)}` : 'Aucune amélioration cochée';
-  const criteria = scenarioOf(state.trainerPack, sub.round_number)?.grading.criteria || [];
-  const values = evaluation ? [evaluation.pertinence, evaluation.precision, evaluation.context_score, evaluation.utility] : [];
-  const detail = evaluation ? criteria.map((c, i) => `${escapeHtml(c.label)} ${starString(values[i])}`).join(' · ') : '';
   document.getElementById('projectionScore').innerHTML = evaluation
-    ? `<span>${changesLabel}<br>${detail}</span><strong>${starsLabel(evaluation.total, 1)}</strong>`
+    ? `<span>${changesLabel}</span><strong>${starsLabel(evalStars(evaluation), 1)}</strong>`
     : `<span>${changesLabel}<br>Prompt non encore noté.</span><strong>—</strong>`;
   showScreen('projection');
 }
@@ -1429,31 +1474,29 @@ async function prepareNextRound() {
 }
 
 // Retour écrit par le formateur pour l'équipe du participant : étoiles par critère, points forts, axes.
+// Retour du formateur pour l'équipe du participant : la note finale (moyenne des manches notées), les points forts et les axes.
 function renderOwnTeamFeedback(evaluations, feedbackRows) {
   const panel = document.getElementById('ownTeamFeedback');
   const body = document.getElementById('ownTeamFeedbackBody');
   if (!panel || !body) return;
-  const mine = evaluations.filter(e => e.team_id === state.teamId).sort((a, b) => a.round_number - b.round_number);
+  const mine = evaluations.filter(e => e.team_id === state.teamId);
   panel.classList.toggle('hidden', !mine.length);
   const list = (title, items, tone) => items.length
     ? `<div class="feedback-list ${tone}"><p class="panel-label">${title}</p><ul>${items.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>`
     : '';
-  body.innerHTML = mine.map(evaluation => {
-    const scenario = scenarioOf(state.participantPack, evaluation.round_number);
-    const criteria = scenario?.grading?.criteria || [];
-    const values = [evaluation.pertinence, evaluation.precision, evaluation.context_score, evaluation.utility];
-    // Le filtre par équipe est une double sécurité : la base ne renvoie déjà que le retour de l'équipe du participant.
-    const written = feedbackRows.find(f => f.team_id === state.teamId && f.round_number === evaluation.round_number);
-    const strengths = Array.isArray(written?.strengths) ? written.strengths : [];
-    const axes = Array.isArray(written?.axes) ? written.axes : [];
-    const comments = list('POINTS FORTS', strengths, 'good') + list('À AMÉLIORER', axes, 'axis');
-    return `<section class="feedback-round">
-      <h3>Manche ${evaluation.round_number} · ${escapeHtml(scenario?.title || '')}</h3>
-      <p class="feedback-stars">${starsLabel(evaluation.total, 1)}</p>
-      <ul class="criteria-stars">${criteria.map((c, i) => `<li><span>${escapeHtml(c.label)}</span><span class="stars">${starString(values[i])}</span></li>`).join('')}</ul>
-      ${comments || '<p class="muted">Pas de commentaire écrit pour cette manche.</p>'}
-    </section>`;
-  }).join('');
+  const total = mine.reduce((sum, e) => sum + evalStars(e), 0);
+  // Le filtre par équipe est une double sécurité : la base ne renvoie déjà que le retour de l'équipe du participant.
+  // On montre le retour le plus récent (celui de la dernière manche rédigée).
+  const written = feedbackRows
+    .filter(f => f.team_id === state.teamId && ((f.strengths || []).length || (f.axes || []).length))
+    .sort((a, b) => b.round_number - a.round_number)[0];
+  const strengths = Array.isArray(written?.strengths) ? written.strengths : [];
+  const axes = Array.isArray(written?.axes) ? written.axes : [];
+  const comments = list('POINTS FORTS', strengths, 'good') + list('À AMÉLIORER', axes, 'axis');
+  body.innerHTML = mine.length ? `<section class="feedback-round">
+      <p class="feedback-stars">${starsLabel(total, mine.length)}</p>
+      ${comments || '<p class="muted">Pas de commentaire écrit pour votre équipe.</p>'}
+    </section>` : '';
 }
 
 async function openPublicRanking(silent = false) {

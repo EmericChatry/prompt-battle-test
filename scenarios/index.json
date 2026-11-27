@@ -12,6 +12,12 @@
       "title": "Formateurs en santé",
       "description": "Former et évaluer avec l'IA : concevoir un cours en urgence, puis construire un test de connaissances.",
       "file": "scenarios/formateur.json"
+    },
+    {
+      "id": "directeurs",
+      "title": "Directeurs et responsables",
+      "description": "Deux défis de direction : cadrer l'usage de Microsoft 365 Copilot devant le CSE, puis lancer le pilotage de l'évaluation HAS.",
+      "file": "scenarios/directeurs.json"
     }
   ]
 }

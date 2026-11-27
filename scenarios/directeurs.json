@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "id": "directeurs",
+  "title": "Directeurs et responsables",
+  "description": "Deux défis de direction : cadrer l'usage de Microsoft 365 Copilot devant le CSE, puis lancer le pilotage de l'évaluation HAS.",
+  "scenarios": [
+    {
+      "id": "directeurs-1",
+      "title": "La note au CSE",
+      "situation": "Vous dirigez un foyer d'accueil médicalisé de 45 résidents et 60 salariés, au sein d'une association de plusieurs établissements. Plusieurs salariés rédigent déjà des écrits professionnels avec une IA gratuite sur leur téléphone personnel. La direction générale a décidé de généraliser Microsoft 365 Copilot avec le compte professionnel. Le CSE se réunit dans dix jours. Deux élus ont demandé ce qui allait changer et si les données des résidents étaient protégées.",
+      "mission": "Obtenez de votre IA la note d'information remise au CSE : à quoi servira Microsoft 365 Copilot, ce qui est autorisé et interdit pour les données, comment les salariés seront formés et accompagnés.",
+      "durationSeconds": 900,
+      "method": [
+        "Rôle",
+        "Contexte",
+        "Tâche",
+        "Format"
+      ],
+      "grading": {
+        "scaleMax": 20,
+        "criteria": [
+          {
+            "key": "pertinence",
+            "label": "Rôle et contexte",
+            "question": "Le prompt donne-t-il un rôle à l'IA et les faits utiles de la situation ?",
+            "max": 5
+          },
+          {
+            "key": "precision",
+            "label": "Tâche",
+            "question": "Le prompt dit-il précisément ce qu'on attend, sans laisser l'IA deviner ?",
+            "max": 5
+          },
+          {
+            "key": "context_score",
+            "label": "Format",
+            "question": "Le prompt impose-t-il la forme du résultat (longueur, structure, ton, public) ?",
+            "max": 5
+          },
+          {
+            "key": "utility",
+            "label": "Progression",
+            "question": "Le prompt final est-il nettement plus complet que le premier, et les améliorations cochées se voient-elles dans le texte ?",
+            "max": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "directeurs-2",
+      "title": "Le COPIL de l'évaluation",
+      "situation": "Vous dirigez un foyer de vie de 30 places. La visite d'évaluation HAS est prévue dans six mois. La dernière démarche qualité date de plusieurs années, la responsable qualité de l'association passe une journée par mois dans votre établissement, et les deux chefs de service sont déjà très sollicités. Les équipes éducatives voient l'évaluation comme un contrôle. Le premier comité de pilotage a lieu dans deux semaines.",
+      "mission": "Obtenez de votre IA la note de cadrage du premier COPIL : objectifs, composition du comité, rétroplanning sur six mois et message pour embarquer les équipes.",
+      "durationSeconds": 900,
+      "method": [
+        "Rôle",
+        "Contexte",
+        "Tâche",
+        "Format"
+      ],
+      "grading": {
+        "scaleMax": 20,
+        "criteria": [
+          {
+            "key": "pertinence",
+            "label": "Rôle et contexte",
+            "question": "Le prompt donne-t-il un rôle à l'IA et les faits utiles de la situation ?",
+            "max": 5
+          },
+          {
+            "key": "precision",
+            "label": "Tâche",
+            "question": "Le prompt dit-il précisément ce qu'on attend, sans laisser l'IA deviner ?",
+            "max": 5
+          },
+          {
+            "key": "context_score",
+            "label": "Format",
+            "question": "Le prompt impose-t-il la forme du résultat (longueur, structure, ton, public) ?",
+            "max": 5
+          },
+          {
+            "key": "utility",
+            "label": "Progression",
+            "question": "Le prompt final est-il nettement plus complet que le premier, et les améliorations cochées se voient-elles dans le texte ?",
+            "max": 5
+          }
+        ]
+      }
+    }
+  ]
+}
