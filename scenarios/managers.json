@@ -8,7 +8,7 @@
       "id": "managers-1",
       "title": "Le mail impossible",
       "situation": "Vous dirigez une unité de médecine de 28 lits. Le 1er septembre, les équipes fixes de jour (7h30) et de nuit (10 heures) laissent la place à un roulement unique en 12 heures, jour et nuit. La direction a tranché. L'équipe compte 14 soignants. Les 4 soignants de nuit sont opposés au changement. Deux soignants de jour craignent la fatigue des 12 heures.",
-      "mission": "Obtenez de votre IA, au choix, le mail d'annonce à toute l'équipe ou un support d'information qui appuie la décision. La décision est prise, mais votre document doit reconnaître les inquiétudes et ouvrir un temps d'échange.",
+      "mission": "Obtenez de votre IA, au choix, le mail d'annonce à toute l'équipe ou un support d'information. La décision de la direction est prise.",
       "durationSeconds": 900,
       "method": [
         "Rôle",
@@ -50,7 +50,7 @@
       "id": "managers-2",
       "title": "La réunion d'équipe",
       "situation": "Vous encadrez en EHPAD une équipe de 20 aides-soignants et 5 infirmiers. Depuis juin, 4 aides-soignantes et 1 infirmière parties n'ont pas été remplacées, et le reste de l'équipe a absorbé la charge. Huit professionnels vous ont alerté : la répartition entre les deux ailes du bâtiment leur paraît inéquitable, et deux d'entre eux évoquent une mutation ou un départ. À la dernière réunion, plusieurs personnes concernées n'ont rien dit. La prochaine réunion d'équipe a lieu dans une semaine.",
-      "mission": "Obtenez de votre IA le plan d'une réunion d'équipe de 30 minutes qui laisse parler tout le monde, y compris les plus silencieux, et fait émerger des pistes de réorganisation avec l'équipe.",
+      "mission": "Obtenez de votre IA le plan d'une réunion d'équipe de 30 minutes.",
       "durationSeconds": 900,
       "method": [
         "Rôle",
