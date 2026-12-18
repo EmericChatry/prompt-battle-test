@@ -50,7 +50,7 @@
       "id": "managers-2",
       "title": "La réunion d'équipe",
       "situation": "Vous encadrez en EHPAD une équipe de 20 aides-soignants et 5 infirmiers. Depuis juin, 4 aides-soignantes et 1 infirmière parties n'ont pas été remplacées, et le reste de l'équipe a absorbé la charge. Huit professionnels vous ont alerté : la répartition entre les deux ailes du bâtiment leur paraît inéquitable, et deux d'entre eux évoquent une mutation ou un départ. À la dernière réunion, plusieurs personnes concernées n'ont rien dit. La prochaine réunion d'équipe a lieu dans une semaine.",
-      "mission": "Obtenez de votre IA le plan d'une réunion d'équipe de 30 minutes.",
+      "mission": "Obtenez de votre IA le plan d'une réunion d'équipe de 30 minutes qui permette de répondre à cette situation.",
       "durationSeconds": 900,
       "method": [
         "Rôle",
